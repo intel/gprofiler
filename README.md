@@ -166,7 +166,7 @@ gProfiler supports collecting hardware metrics using Intel's [PerfSpect](https:/
 
 * `--perfspect-path`: Path to the PerfSpect binary executable. Both this option and `--enable-hw-metrics-collection` must be provided to actually collect HW metrics. gProfiler will verify the binary exists before starting collection.
 
-* `--perfspect-duration`: Duration in seconds for PerfSpect data collection (default: 60 seconds). PerfSpect runs once when gProfiler starts (not per profiling cycle). This value should generally match or be less than gProfiler's `-d/--profiling-duration` setting; if gProfiler's duration is shorter, PerfSpect will be terminated early.
+* `--perfspect-duration`: Duration in seconds for PerfSpect data collection (default: 60 seconds). PerfSpect runs once when gProfiler starts (not per profiling cycle). This value should generally match or be less than gProfiler's `-d/--profiling-duration` setting; if gProfiler's duration is shorter, PerfSpect will be terminated early. The per-cycle PerfSpect metrics (see the note below) are only sent while PerfSpect is collecting, so in continuous mode they cover about the first `--perfspect-duration` seconds of each session.
 
 **Dependencies:**
 - Both `--enable-hw-metrics-collection` and `--perfspect-path` must be specified to enable HW metrics collection
@@ -191,7 +191,7 @@ sudo ./gprofiler -cu --token="<TOKEN>" --service-name="<SERVICE NAME>" \
     --enable-hw-metrics-collection --perfspect-path /path/to/perfspect
 ```
 
-**Note:** When verbose mode (`-v`) is enabled, gProfiler will also enable PerfSpect's debug output for additional diagnostics. The collected hardware metrics are included in the profile data uploaded to the Performance Studio.
+**Note:** When verbose mode (`-v`) is enabled, gProfiler will also enable PerfSpect's debug output for additional diagnostics. The collected hardware metrics are included in the profile data uploaded to the Performance Studio. While PerfSpect is collecting, gProfiler also sends a few of its metrics with every profiling cycle: CPI (`perfspect.cpi`), CPU frequency (`perfspect.cpu_freq_ghz`) and TMA level 1 (`perfspect.tma.frontend`, `perfspect.tma.backend`, `perfspect.tma.bad_spec`, `perfspect.tma.retiring`). These appear in the **ADDITIONAL** tab of the service graph. They are only sent on Intel CPUs, and TMA metrics aren't available on every Intel CPU.
 
 **Limitation:** If the hardware Performance Monitoring Unit (PMU) is not supported on a virtual instance, HW telemetry collection will not be supported by the PerfSpect tool. This is common on many cloud VM instances where PMU access is restricted or unavailable.
 
@@ -239,13 +239,20 @@ If you still get connection errors, make sure the proxy is indeed used by the pr
 This behavior can be disabled by passing `--dont-send-logs` or the setting environment variable `GPROFILER_DONT_SEND_LOGS=1`.
 
 ### Metrics and metadata collection
-By default, gProfiler agent sends system metrics (CPU and RAM usage) and metadata to the Performance Studio.
+By default, gProfiler agent sends system metrics (CPU and RAM usage, and [PSI](#pressure-stall-information-psi-metrics) where the kernel supports it) and metadata to the Performance Studio.
 The metadata includes system metadata like the kernel version and CPU count, and cloud metadata like the type of the instance you are running on.
 The metrics collection will not be enabled if the `--upload-results`/`-u` flag is not set.
 Otherwise, you can disable metrics and metadata by using the following parameters:
 * Use `--disable-metrics-collection` to disable metrics collection
 * Use `--disable-psi-metrics` to disable collection of Linux pressure stall information (PSI) metrics
 * Use `--disable-metadata-collection` to disable metadata collection
+
+### Pressure stall information (PSI) metrics
+gProfiler collects Linux [pressure stall information](https://docs.kernel.org/accounting/psi.html) (PSI) as part of the system metrics. PSI shows how much of the time tasks were stalled waiting for CPU, memory or I/O, which helps explain slowdowns that CPU usage alone doesn't show.
+For each profiling cycle, gProfiler reports `psi.cpu.some`, `psi.memory.some` and `psi.io.some`: the percentage of wall time in which at least one task was stalled on that resource, rounded to 2 decimal places. These appear in the **ADDITIONAL** tab of the service graph in the Performance Studio.
+* PSI requires Linux 4.20 or later built with `CONFIG_PSI=y`. Some distributions build it but disable it by default; on those, boot with `psi=1` to enable it (see the kernel's [boot parameters documentation](https://docs.kernel.org/admin-guide/kernel-parameters.html)). If PSI isn't available, gProfiler logs this once at startup and continues without PSI metrics.
+* `/proc/pressure` isn't namespaced, so the values are host-wide even when gProfiler runs in a container. No extra mounts are needed.
+* PSI follows the metrics collection settings above: it's only sent with `--upload-results`/`-u`, and it's disabled by either `--disable-metrics-collection` or `--disable-psi-metrics`.
 
 ### Continuous mode
 gProfiler can be run in a continuous mode, profiling periodically, using the `--continuous`/`-c` flag.
