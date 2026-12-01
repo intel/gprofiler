@@ -113,7 +113,7 @@ jobs:
       - name: Install Ruby
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: 3.0.2
+          ruby-version: 3.0.7
 
       - name: Checkout Code
         uses: actions/checkout@v3
