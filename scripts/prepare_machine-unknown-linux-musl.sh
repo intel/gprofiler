@@ -36,7 +36,7 @@ apk add --no-cache musl-dev make git curl  # git & curl used by next scripts
 mkdir builds && cd builds
 
 ZLIB_VERSION="1.3.2"
-ZLIB_FILE="zlib-$ZLIB_VERSION.tar.xz"
+ZLIB_FILE="zlib-$ZLIB_VERSION.tar.gz"
 curl "https://zlib.net/fossils/$ZLIB_FILE" > $ZLIB_FILE
 tar -xf "$ZLIB_FILE"
 cd "zlib-$ZLIB_VERSION"
