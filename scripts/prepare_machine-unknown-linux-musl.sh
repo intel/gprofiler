@@ -37,8 +37,8 @@ mkdir builds && cd builds
 
 ZLIB_VERSION="1.3.2"
 ZLIB_FILE="zlib-$ZLIB_VERSION.tar.gz"
-curl "https://zlib.net/fossils/$ZLIB_FILE" > $ZLIB_FILE
-tar -xf "$ZLIB_FILE"
+curl -fsSL "https://zlib.net/fossils/$ZLIB_FILE" -o "$ZLIB_FILE"
+tar -xzf "$ZLIB_FILE"
 cd "zlib-$ZLIB_VERSION"
 # note the use of --prefix here. it matches the directory https://github.com/benfred/remoteprocess/blob/master/build.rs expects to find libs for musl.
 # the libunwind configure may install it in /usr/local/lib for all I care, but if we override /usr/local/lib/libz... with the musl ones,
