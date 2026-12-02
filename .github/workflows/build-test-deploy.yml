@@ -70,7 +70,9 @@ jobs:
 
   test-executable-x64:
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    runs-on: ubuntu-latest  # the tests which use ruby/node/python etc and run at non-root privs, fail to read the files when running
+    # pinned: on ubuntu-26.04 (ubuntu-latest since Nov 2026) the py-spy tests fail on the system Python 3.14 (waagent),
+    # and pyperf's get_stack_offset fails on kernel 7.0.
+    runs-on: ubuntu-24.04  # the tests which use ruby/node/python etc and run at non-root privs, fail to read the files when running
                            # on ubuntu-22.04/ubuntu-latest:
                            # stderr: ruby: Permission denied -- /home/runner/work/gprofiler/gprofiler/tests/containers/ruby/fibonacci.rb (LoadError)
     needs: build-executable-x64
@@ -113,7 +115,7 @@ jobs:
       - name: Install Ruby
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: 3.0.7
+          ruby-version: 3.0.2  # bundled rbspy (v0.12.1) does not support newer 3.0.x, e.g. 3.0.7
 
       - name: Checkout Code
         uses: actions/checkout@v3
