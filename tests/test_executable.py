@@ -52,7 +52,7 @@ def test_executable(
         if is_aarch64():
             pytest.xfail("PyPerf doesn't run on Aarch64 - https://github.com/intel/gprofiler/issues/499")
         if kernel_major_version() >= 7:
-            pytest.xfail("PyPerf's get_stack_offset fails on kernel 7.x (failed to lookup output map) - CPE3-92")
+            pytest.xfail("PyPerf's get_stack_offset fails on kernel 7.x (failed to lookup output map)")
 
     if runtime == "dotnet":
         pytest.xfail("Dotnet-trace doesn't work with alpine: https://github.com/intel/gprofiler/issues/795")

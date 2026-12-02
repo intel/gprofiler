@@ -71,8 +71,8 @@ jobs:
   test-executable-x64:
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     # pinned: on ubuntu-26.04 (ubuntu-latest since Nov 2026) the py-spy tests fail on the system Python 3.14 (waagent),
-    # and Ruby 3.0.2 (supported by the bundled rbspy; 3.0.7 is not) isn't available. CPE3-94 tracks unpinning.
-    # note: this runner is on kernel 7.0 too; the pyperf tests xfail there (CPE3-92).
+    # and Ruby 3.0.2 (supported by the bundled rbspy; 3.0.7 is not) isn't available.
+    # note: this runner is on kernel 7.0 too; the pyperf tests xfail there.
     runs-on: ubuntu-24.04  # the tests which use ruby/node/python etc and run at non-root privs, fail to read the files when running
                            # on ubuntu-22.04/ubuntu-latest:
                            # stderr: ruby: Permission denied -- /home/runner/work/gprofiler/gprofiler/tests/containers/ruby/fibonacci.rb (LoadError)
