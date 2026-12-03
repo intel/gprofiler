@@ -37,7 +37,12 @@ mkdir builds && cd builds
 
 ZLIB_VERSION="1.4"
 ZLIB_FILE="zlib-$ZLIB_VERSION.tar.gz"
-curl -fsSL "https://zlib.net/fossils/$ZLIB_FILE" -o "$ZLIB_FILE"
+
+# Prefer the standard release location; fall back to fossils for archived versions.
+if ! curl -fsSL "https://zlib.net/$ZLIB_FILE" -o "$ZLIB_FILE"; then
+  curl -fsSL "https://zlib.net/fossils/$ZLIB_FILE" -o "$ZLIB_FILE"
+fi
+
 tar -xzf "$ZLIB_FILE"
 cd "zlib-$ZLIB_VERSION"
 # note the use of --prefix here. it matches the directory https://github.com/benfred/remoteprocess/blob/master/build.rs expects to find libs for musl.
