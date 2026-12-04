@@ -13,13 +13,32 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-from subprocess import CompletedProcess
 from threading import Event
+from typing import Callable, Optional
 
-from granulate_utils.linux.ns import get_process_nspid, run_in_ns_wrapper
+from granulate_utils.linux.ns import get_process_nspid
 from psutil import NoSuchProcess, Process
 
-from gprofiler.utils import run_process
+from gprofiler.exceptions import ProcessStoppedException, StopEventSetException
+from gprofiler.log import get_logger_adapter
+from gprofiler.utils import run_process_as_target
+
+logger = get_logger_adapter(__name__)
+
+
+def get_version_metadata(
+    process: Process, probe: Callable[[Process], Optional[str]], description: str
+) -> Optional[str]:
+    """Collect optional version information while preserving process exit and shutdown."""
+    try:
+        return probe(process) or None
+    except ProcessStoppedException as error:
+        raise StopEventSetException from error
+    except (NoSuchProcess, StopEventSetException):
+        raise
+    except Exception:
+        logger.warning(f"Failed to collect {description}", pid=process.pid, exc_info=True)
+        return None
 
 
 def get_exe_version(
@@ -30,17 +49,23 @@ def get_exe_version(
     try_stderr: bool = False,
 ) -> str:
     """
-    Runs {process.exe()} --version in the appropriate namespace
+    Runs {process.exe()} --version in the appropriate namespace with
+    least-privileged credentials derived from the target process.
     """
+    target_uid = process.uids().real
+    target_gid = process.gids().real
     exe_path = f"/proc/{get_process_nspid(process.pid)}/exe"
 
-    def _run_get_version() -> "CompletedProcess[bytes]":
-        return run_process(
-            [exe_path, version_arg], stop_event=stop_event, timeout=get_version_timeout, pdeathsigger=False
+    try:
+        cp = run_process_as_target(
+            [exe_path, version_arg],
+            target_pid=process.pid,
+            target_uid=target_uid,
+            target_gid=target_gid,
+            stop_event=stop_event,
+            timeout=get_version_timeout,
         )
 
-    try:
-        cp = run_in_ns_wrapper(["pid", "mnt"], _run_get_version, process.pid)
     except FileNotFoundError as e:
         if not process.is_running():
             raise NoSuchProcess(process.pid)

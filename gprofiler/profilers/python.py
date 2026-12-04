@@ -18,11 +18,10 @@ import re
 import signal
 from collections import Counter, defaultdict
 from pathlib import Path
-from subprocess import CompletedProcess
 from typing import Any, Dict, List, Match, Optional, cast
 
 from granulate_utils.linux.elf import get_elf_id
-from granulate_utils.linux.ns import get_process_nspid, run_in_ns_wrapper
+from granulate_utils.linux.ns import get_process_nspid
 from granulate_utils.linux.process import (
     get_mapped_dso_elf_id,
     is_process_basename_matching,
@@ -52,6 +51,7 @@ from gprofiler.metadata import application_identifiers
 from gprofiler.metadata.application_metadata import ApplicationMetadata
 from gprofiler.metadata.py_module_version import get_modules_versions
 from gprofiler.metadata.system_metadata import get_arch
+from gprofiler.metadata.versions import get_version_metadata
 from gprofiler.platform import is_linux, is_windows
 from gprofiler.profiler_state import ProfilerState
 from gprofiler.profilers.profiler_base import ProfilerInterface, SpawningProcessProfilerBase
@@ -61,7 +61,15 @@ from gprofiler.utils.collapsed_format import parse_one_collapsed_file
 if is_linux():
     from gprofiler.profilers.python_ebpf import PythonEbpfProfiler, PythonEbpfError
 
-from gprofiler.utils import pgrep_exe, pgrep_maps, random_prefix, removed_path, resource_path, run_process
+from gprofiler.utils import (
+    pgrep_exe,
+    pgrep_maps,
+    random_prefix,
+    removed_path,
+    resource_path,
+    run_process,
+    run_process_as_target,
+)
 from gprofiler.utils.process import process_comm, search_proc_maps
 
 logger = get_logger_adapter(__name__)
@@ -112,45 +120,42 @@ class PythonMetadata(ApplicationMetadata):
     _PYTHON_TIMEOUT = 3
 
     def _get_python_version(self, process: Process) -> Optional[str]:
-        try:
-            if is_process_basename_matching(process, application_identifiers._PYTHON_BIN_RE):
-                version_arg = "-V"
-                prefix = ""
-            elif is_process_basename_matching(process, r"^uwsgi$"):
-                version_arg = "--python-version"
-                # for compatibility, we add this prefix (to match python -V)
-                prefix = "Python "
-            else:
-                # TODO: for dynamic executables, find the python binary that works with the loaded libpython, and
-                # check it instead. For static executables embedding libpython - :shrug:
-                raise NotImplementedError
+        return get_version_metadata(process, self._probe_python_version, "Python version")
 
-            # Python 2 prints -V to stderr, so try that as well.
-            return prefix + self.get_exe_version_cached(process, version_arg=version_arg, try_stderr=True)
-        except Exception:
+    def _probe_python_version(self, process: Process) -> Optional[str]:
+        if is_process_basename_matching(process, application_identifiers._PYTHON_BIN_RE):
+            version_arg = "-V"
+            prefix = ""
+        elif is_process_basename_matching(process, r"^uwsgi$"):
+            version_arg = "--python-version"
+            # for compatibility, we add this prefix (to match python -V)
+            prefix = "Python "
+        else:
+            # TODO: for dynamic executables, find the python binary that works with the loaded libpython.
             return None
+
+        # Python 2 prints -V to stderr, so try that as well.
+        version = self.get_exe_version_cached(process, version_arg=version_arg, try_stderr=True)
+        return prefix + version if version else None
 
     def _get_sys_maxunicode(self, process: Process) -> Optional[str]:
-        try:
-            if not is_process_basename_matching(process, application_identifiers._PYTHON_BIN_RE):
-                # see same raise above
-                raise NotImplementedError
+        return get_version_metadata(process, self._probe_sys_maxunicode, "Python sys.maxunicode")
 
-            python_path = f"/proc/{get_process_nspid(process.pid)}/exe"
-
-            def _run_python_process_in_ns() -> "CompletedProcess[bytes]":
-                return run_process(
-                    [python_path, "-S", "-c", "import sys; print(sys.maxunicode)"],
-                    stop_event=self._stop_event,
-                    timeout=self._PYTHON_TIMEOUT,
-                    pdeathsigger=False,
-                )
-
-            result = cast(CompletedProcess, run_in_ns_wrapper(["pid", "mnt"], _run_python_process_in_ns, process.pid))
-            version_output: str = result.stdout.decode().strip()
-            return version_output
-        except Exception:
+    def _probe_sys_maxunicode(self, process: Process) -> Optional[str]:
+        if not is_process_basename_matching(process, application_identifiers._PYTHON_BIN_RE):
             return None
+
+        python_path = f"/proc/{get_process_nspid(process.pid)}/exe"
+        result = run_process_as_target(
+            [python_path, "-S", "-c", "import sys; print(sys.maxunicode)"],
+            target_pid=process.pid,
+            target_uid=process.uids().real,
+            target_gid=process.gids().real,
+            stop_event=self._stop_event,
+            timeout=self._PYTHON_TIMEOUT,
+        )
+        version_output: str = result.stdout.decode().strip()
+        return version_output
 
     def make_application_metadata(self, process: Process) -> Dict[str, Any]:
         # python version

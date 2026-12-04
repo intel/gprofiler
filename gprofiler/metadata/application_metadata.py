@@ -22,6 +22,7 @@ from granulate_utils.linux.elf import elf_arch_to_uname_arch, get_elf_arch
 from granulate_utils.linux.process import is_process_running, process_exe, read_process_execfn
 from psutil import NoSuchProcess, Process, ZombieProcess
 
+from gprofiler.exceptions import ProcessStoppedException, StopEventSetException
 from gprofiler.log import get_logger_adapter
 from gprofiler.metadata.versions import get_exe_version
 from gprofiler.platform import is_windows
@@ -58,12 +59,13 @@ class ApplicationMetadata:
     def get_metadata(self, process: Process) -> Optional[Dict]:
         metadata = self._cache.get(process)
         if metadata is None:
-            if len(self._cache) > self._CACHE_CLEAR_ON_SIZE:
-                self._clear_cache()
             try:
+                if len(self._cache) > self._CACHE_CLEAR_ON_SIZE:
+                    self._clear_cache()
                 metadata = self.make_application_metadata(process)
-            except (NoSuchProcess, ZombieProcess):
-                # let our caller handler this
+            except ProcessStoppedException as error:
+                raise StopEventSetException from error
+            except (NoSuchProcess, StopEventSetException):
                 raise
             except Exception:
                 # log only the first _MAX_METADATA_EXCEPTION_LOGS exceptions; I expect the same exceptions to

@@ -37,6 +37,7 @@ from gprofiler.gprofiler_types import (
 from gprofiler.log import get_logger_adapter
 from gprofiler.metadata import ProfileMetadata, application_identifiers
 from gprofiler.metadata.application_metadata import ApplicationMetadata
+from gprofiler.metadata.versions import get_version_metadata
 from gprofiler.profiler_state import ProfilerState
 from gprofiler.profilers.node import clean_up_node_maps, generate_map_for_node_processes, get_node_processes
 from gprofiler.profilers.profiler_base import SystemProfilerBase
@@ -418,7 +419,7 @@ class GolangPerfMetadata(PerfMetadata):
 
     def make_application_metadata(self, process: Process) -> Dict[str, Any]:
         metadata = {
-            "golang_version": get_process_golang_version(process),
+            "golang_version": get_version_metadata(process, get_process_golang_version, "Go version"),
             "stripped": elf_is_stripped(f"/proc/{process.pid}/exe"),
         }
         self.add_exe_metadata(process, metadata)
@@ -431,7 +432,7 @@ class NodePerfMetadata(PerfMetadata):
         return bool(is_node_process(process))
 
     def make_application_metadata(self, process: Process) -> Dict[str, Any]:
-        metadata = {"node_version": self.get_exe_version_cached(process)}
+        metadata = {"node_version": get_version_metadata(process, self.get_exe_version_cached, "Node.js version")}
         self.add_exe_metadata(process, metadata)
         metadata.update(super().make_application_metadata(process))
         return metadata
