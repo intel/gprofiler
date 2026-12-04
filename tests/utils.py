@@ -191,10 +191,6 @@ def is_aarch64() -> bool:
     return platform.machine() == "aarch64"
 
 
-def kernel_major_version() -> int:
-    return int(platform.release().split(".", 1)[0])
-
-
 def assert_function_in_collapsed(function_name: str, collapsed: StackToSampleCount) -> None:
     print(f"collapsed: {collapsed}")
     assert is_function_in_collapsed(function_name, collapsed), f"function {function_name!r} missing in collapsed data!"
