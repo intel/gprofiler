@@ -14,6 +14,7 @@
 # limitations under the License.
 #
 import atexit
+import ctypes
 import datetime
 import errno
 import glob
@@ -64,6 +65,8 @@ from gprofiler.log import get_logger_adapter
 logger = get_logger_adapter(__name__)
 
 GPROFILER_DIRECTORY_NAME = "gprofiler_tmp"
+_UNPRIVILEGED_UID = 65534
+_UNPRIVILEGED_GID = 65534
 TEMPORARY_STORAGE_PATH = (
     f"/tmp/{GPROFILER_DIRECTORY_NAME}"
     if is_linux()
@@ -552,6 +555,101 @@ def cleanup_process_reference(process: Popen) -> None:
         _processes.remove(process)
     except ValueError:
         pass  # Already removed
+
+
+def _metadata_credential_syscalls() -> Tuple[int, int, int]:
+    # For each new Linux ABI, verify (__NR_setgroups, __NR_setresgid, __NR_setresuid) in its UAPI headers.
+    numbers = {"x86_64": (116, 119, 117), "aarch64": (159, 149, 147)}
+    arch = os.uname().machine
+    pointer_bits = ctypes.sizeof(ctypes.c_void_p) * 8
+    if arch not in numbers or pointer_bits != 64:
+        raise OSError(errno.ENOTSUP, f"Unsupported Linux ABI for metadata credentials: {arch} ({pointer_bits}-bit)")
+    return numbers[arch]
+
+
+@lru_cache(maxsize=1)
+def _metadata_credentials() -> Callable[[int, int], None]:
+    setgroups, setresgid, setresuid = _metadata_credential_syscalls()
+    libc = ctypes.CDLL(None, use_errno=True)
+    # Both functions are variadic. Declare the fixed argument and pass each remaining argument at native width.
+    syscall = libc.syscall
+    syscall.argtypes = (ctypes.c_long,)
+    syscall.restype = ctypes.c_long
+    prctl = libc.prctl
+    prctl.argtypes = (ctypes.c_int,)
+    prctl.restype = ctypes.c_int
+    word = ctypes.c_ulong
+    pr_set_no_new_privs = 38
+
+    def check(result: int, operation: str) -> None:
+        if result == -1:
+            error = ctypes.get_errno()
+            raise OSError(error, f"{operation}: {os.strerror(error)}")
+
+    def drop_credentials(uid: int, gid: int) -> None:
+        # Linux reserves (uid_t)-1 and (gid_t)-1 to mean "leave this ID unchanged".
+        if not 0 < uid < 0xFFFFFFFF or not 0 <= gid < 0xFFFFFFFF:
+            raise OSError(errno.EINVAL, "Invalid metadata credentials")
+        check(prctl(pr_set_no_new_privs, word(1), word(0), word(0), word(0)), "PR_SET_NO_NEW_PRIVS")
+        # The libc set-ID wrappers change all threads. Only the disposable namespace thread may drop credentials.
+        check(syscall(setgroups, word(0), ctypes.c_void_p()), "setgroups")
+        check(syscall(setresgid, word(gid), word(gid), word(gid)), "setresgid")
+        check(syscall(setresuid, word(uid), word(uid), word(uid)), "setresuid")
+
+    return drop_credentials
+
+
+def run_process_as_target(
+    cmd: List[str],
+    *,
+    target_pid: int,
+    target_uid: int,
+    target_gid: int,
+    **kwargs: Any,
+) -> "CompletedProcess[bytes]":
+    """
+    Run a target-controlled executable without retaining privileged credentials.
+
+    On Linux when gProfiler runs as root, non-root targets use their real UID
+    and GID. UID 0 targets use the unprivileged fallback IDs. Open the executable
+    before dropping credentials because resolving /proc/<pid>/exe may require
+    profiler privileges; execution permissions still use the child's credentials.
+    The disposable namespace thread drops its credentials before spawning the
+    child. This keeps Python on its vfork path on Linux: passing credentials to
+    Popen forces fork and can deadlock in gRPC's fork handlers.
+    Rootless and non-Linux callers retain their existing credentials.
+    """
+    kwargs["pdeathsigger"] = False
+    for credential_arg in ("user", "group", "extra_groups"):
+        kwargs.pop(credential_arg, None)
+
+    if not (is_linux() and is_root()):
+        return run_process(cmd, **kwargs)
+
+    for isolated_arg in ("env", "executable", "pass_fds"):
+        kwargs.pop(isolated_arg, None)
+
+    # Resolve the ABI and libc symbols in gProfiler's own mount namespace.
+    drop_credentials = _metadata_credentials()
+    if target_uid == 0:
+        target_uid = _UNPRIVILEGED_UID
+        target_gid = _UNPRIVILEGED_GID
+
+    def run_in_target_namespace() -> "CompletedProcess[bytes]":
+        executable_fd = os.open(cmd[0], os.O_PATH | os.O_CLOEXEC)
+        try:
+            drop_credentials(target_uid, target_gid)
+            return run_process(
+                cmd,
+                env={"LANG": "C", "LC_ALL": "C"},
+                executable=f"/proc/self/fd/{executable_fd}",
+                pass_fds=(executable_fd,),
+                **kwargs,
+            )
+        finally:
+            os.close(executable_fd)
+
+    return run_in_ns_wrapper(["pid", "mnt"], run_in_target_namespace, target_pid)
 
 
 def _exit_handler() -> None:
