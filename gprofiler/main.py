@@ -70,7 +70,13 @@ from gprofiler.profilers.perf import SystemProfiler
 from gprofiler.profilers.profiler_base import NoopProfiler, ProcessProfilerBase, ProfilerInterface, SystemProfilerBase
 from gprofiler.profilers.registry import get_profilers_registry
 from gprofiler.state import State, init_state
-from gprofiler.system_metrics import Metrics, NoopSystemMetricsMonitor, SystemMetricsMonitor, SystemMetricsMonitorBase
+from gprofiler.system_metrics import (
+    Metrics,
+    NoopSystemMetricsMonitor,
+    SystemMetricsMonitor,
+    SystemMetricsMonitorBase,
+    sanitize_ext_metrics,
+)
 from gprofiler.usage_loggers import CgroupsUsageLogger, NoopUsageLogger, UsageLoggerInterface
 from gprofiler.utils import (
     TEMPORARY_STORAGE_PATH,
@@ -116,6 +122,7 @@ class GProfiler:
         rootless: bool,
         profiler_api_client: Optional[ProfilerAPIClient],
         collect_metrics: bool,
+        collect_psi_metrics: bool,
         collect_metadata: bool,
         enrichment_options: EnrichmentOptions,
         state: State,
@@ -144,6 +151,7 @@ class GProfiler:
         self._remote_logs_handler = remote_logs_handler
         self._profile_api_version = profile_api_version
         self._collect_metrics = collect_metrics
+        self._collect_psi_metrics = collect_psi_metrics
         self._collect_metadata = collect_metadata
         self._enrichment_options = enrichment_options
         self._static_metadata: Optional[ProfileMetadata] = None
@@ -183,7 +191,8 @@ class GProfiler:
         self._usage_logger = usage_logger
         if self._collect_metrics:
             self._system_metrics_monitor: SystemMetricsMonitorBase = SystemMetricsMonitor(
-                self._profiler_state.stop_event
+                self._profiler_state.stop_event,
+                collect_psi=self._collect_psi_metrics,
             )
         else:
             self._system_metrics_monitor = NoopSystemMetricsMonitor()
@@ -443,6 +452,7 @@ class GProfiler:
             )
         metrics = self._system_metrics_monitor.get_metrics()
         hwmetrics = self._hw_metrics_monitor.get_hw_metrics()
+        metrics.ext = sanitize_ext_metrics({**metrics.ext, **hwmetrics.ext})
         if hwmetrics is None:
             logger.info("No hw metrics were collected")
         else:
@@ -969,6 +979,14 @@ def parse_cmd_args() -> configargparse.Namespace:
         default=True,
         dest="collect_metrics",
         help="Disable sending system metrics to the Performance Studio",
+    )
+
+    parser.add_argument(
+        "--disable-psi-metrics",
+        action="store_false",
+        default=True,
+        dest="collect_psi_metrics",
+        help="Disable collecting and sending Linux pressure stall information to the Performance Studio",
     )
 
     parser.add_argument(
@@ -1518,6 +1536,7 @@ def main() -> None:
                 rootless=args.rootless,
                 profiler_api_client=profiler_api_client,
                 collect_metrics=args.collect_metrics,
+                collect_psi_metrics=args.collect_psi_metrics,
                 collect_metadata=args.collect_metadata,
                 enrichment_options=enrichment_options,
                 state=state,
