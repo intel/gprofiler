@@ -17,7 +17,7 @@ import datetime
 import functools
 import os
 import signal
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from granulate_utils.linux.ns import get_process_nspid
 from granulate_utils.linux.process import is_process_basename_matching
@@ -27,6 +27,7 @@ from gprofiler.exceptions import ProcessStoppedException, StopEventSetException
 from gprofiler.gprofiler_types import ProfileData
 from gprofiler.log import get_logger_adapter
 from gprofiler.metadata.application_metadata import ApplicationMetadata
+from gprofiler.metadata.versions import get_version_metadata
 from gprofiler.platform import is_windows
 from gprofiler.profiler_state import ProfilerState
 from gprofiler.profilers.profiler_base import ProcessProfilerBase
@@ -42,20 +43,14 @@ class DotnetMetadata(ApplicationMetadata):
     _DOTNET_VERSION_TIMEOUT = 3
 
     @functools.lru_cache(4096)
-    def _get_dotnet_version(self, process: Process) -> str:
+    def _get_dotnet_version(self, process: Process) -> Optional[str]:
         if not is_process_basename_matching(process, r"^dotnet"):  # startswith check
-            raise NotImplementedError
+            return None
         version = self.get_exe_version(process)  # not using cached version here since this wrapper is a cache
         return version
 
     def make_application_metadata(self, process: Process) -> Dict[str, Any]:
-        # dotnet version
-        try:
-            version = self._get_dotnet_version(process)
-            metadata = {"dotnet_version": version}
-        except Exception:
-            metadata = {}
-
+        metadata = {"dotnet_version": get_version_metadata(process, self._get_dotnet_version, ".NET version")}
         metadata.update(super().make_application_metadata(process))
         return metadata
 
