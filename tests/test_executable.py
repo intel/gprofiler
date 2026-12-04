@@ -25,7 +25,7 @@ from docker.models.containers import Container
 from docker.models.images import Image
 
 from gprofiler.utils.collapsed_format import parse_one_collapsed
-from tests.utils import RUNTIME_PROFILERS, _no_errors, is_aarch64, run_gprofiler_in_container
+from tests.utils import RUNTIME_PROFILERS, _no_errors, is_aarch64, kernel_major_version, run_gprofiler_in_container
 
 
 @pytest.mark.parametrize(
@@ -48,8 +48,11 @@ def test_executable(
     if runtime == "php":
         pytest.skip("Flaky, https://github.com/intel/gprofiler/issues/630")
 
-    if runtime == "python" and any("pyperf" in flag for flag in profiler_flags) and is_aarch64():
-        pytest.xfail("PyPerf doesn't run on Aarch64 - https://github.com/intel/gprofiler/issues/499")
+    if runtime == "python" and any("pyperf" in flag for flag in profiler_flags):
+        if is_aarch64():
+            pytest.xfail("PyPerf doesn't run on Aarch64 - https://github.com/intel/gprofiler/issues/499")
+        if kernel_major_version() >= 7:
+            pytest.xfail("PyPerf's get_stack_offset fails on kernel 7.x (failed to lookup output map)")
 
     if runtime == "dotnet":
         pytest.xfail("Dotnet-trace doesn't work with alpine: https://github.com/intel/gprofiler/issues/795")
