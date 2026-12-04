@@ -76,7 +76,6 @@ jobs:
     # - Not ubuntu-22.04 (seen when this job ran there): the tests which use ruby/node/python etc. run at non-root
     #   privs and fail to read the files:
     #   stderr: ruby: Permission denied -- /home/runner/work/gprofiler/gprofiler/tests/containers/ruby/fibonacci.rb (LoadError)
-    # Note: the ubuntu-24.04 runner is on kernel 7.0 too; the pyperf tests xfail there.
     runs-on: ubuntu-24.04
     needs: build-executable-x64
     strategy:
