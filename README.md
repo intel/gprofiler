@@ -642,6 +642,7 @@ We recommend going through our [contribution guide](./CONTRIBUTING.md) for more 
 * [async-profiler](https://github.com/jvm-profiling-tools/async-profiler) by [Andrei Pangin](https://github.com/apangin). See [our fork](https://github.com/Granulate/async-profiler).
 * [py-spy](https://github.com/benfred/py-spy) by [Ben Frederickson](https://github.com/benfred). See [our fork](https://github.com/Granulate/py-spy).
 * [bcc](https://github.com/iovisor/bcc) (for PyPerf) by the IO Visor project. See [our fork](https://github.com/Granulate/bcc).
+* [bpf_get_fs_offset](https://github.com/Jongy/bpf_get_fs_offset) and [bpf_get_stack_offset](https://github.com/Jongy/bpf_get_stack_offset) (for PyPerf) by [Yonatan Goldschmidt](https://github.com/Jongy), with kernel 6.9+ support by Ron Sobol. Vendored in `scripts/bpf_get_fs_offset` and `scripts/bpf_get_stack_offset`.
 * [phpspy](https://github.com/adsr/phpspy) by [Adam Saponara](https://github.com/adsr). See [our fork](https://github.com/Granulate/phpspy).
 * [rbspy](https://github.com/rbspy/rbspy) by the rbspy project. See [our fork](https://github.com/Granulate/rbspy).
 * [dotnet-trace](https://github.com/dotnet/diagnostics/tree/main/src/Tools/dotnet-trace)
