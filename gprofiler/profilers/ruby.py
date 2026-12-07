@@ -18,7 +18,7 @@ import functools
 import os
 import signal
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from granulate_utils.linux.elf import get_elf_id
 from granulate_utils.linux.process import get_mapped_dso_elf_id, is_process_basename_matching
@@ -29,6 +29,7 @@ from gprofiler.gprofiler_types import ProfileData
 from gprofiler.log import get_logger_adapter
 from gprofiler.metadata import application_identifiers
 from gprofiler.metadata.application_metadata import ApplicationMetadata
+from gprofiler.metadata.versions import get_version_metadata
 from gprofiler.profiler_state import ProfilerState
 from gprofiler.profilers.profiler_base import SpawningProcessProfilerBase
 from gprofiler.profilers.registry import register_profiler
@@ -43,17 +44,17 @@ class RubyMetadata(ApplicationMetadata):
     _RUBY_VERSION_TIMEOUT = 3
 
     @functools.lru_cache(4096)
-    def _get_ruby_version(self, process: Process) -> str:
+    def _get_ruby_version(self, process: Process) -> Optional[str]:
         if not is_process_basename_matching(process, r"^ruby"):  # startswith match
             # TODO: for dynamic executables, find the ruby binary that works with the loaded libruby, and
             # check it instead. For static executables embedding libruby - :shrug:
-            raise NotImplementedError
+            return None
         version = self.get_exe_version(process)  # not using cached version here since this wrapper is a cache
         return version
 
     def make_application_metadata(self, process: Process) -> Dict[str, Any]:
         # ruby version
-        version = self._get_ruby_version(process)
+        version = get_version_metadata(process, self._get_ruby_version, "Ruby version")
 
         # ruby elfid & libruby elfid, if exists
         exe_elfid = get_elf_id(f"/proc/{process.pid}/exe")
