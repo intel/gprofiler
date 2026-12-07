@@ -31,12 +31,17 @@ fi
 
 LIBBPF_MAKE_FLAGS="BPFTOOL=/bpftool CLANG=clang-12 LLVM_STRIP=$LLVM_STRIP CFLAGS=-static"
 
-cd / && git clone -b v0.0.2 --depth=1 --recurse-submodules https://github.com/Jongy/bpf_get_fs_offset.git
-cd /bpf_get_fs_offset && git reset --hard 8326d39cf44845d4b643ed4267994afca8ccecb3
+# The helpers' sources are vendored in scripts/bpf_get_{fs,stack}_offset and copied to / by executable.Dockerfile.
+# Upstream, each has libbpf as a git submodule; here both build against this libbpf commit.
+LIBBPF_COMMIT=4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+git init -q /libbpf
+git -C /libbpf fetch -q --depth=1 https://github.com/libbpf/libbpf.git "$LIBBPF_COMMIT"
+git -C /libbpf checkout -q FETCH_HEAD
+ln -s /libbpf /bpf_get_fs_offset/libbpf
+ln -s /libbpf /bpf_get_stack_offset/libbpf
+
 # shellcheck disable=SC2086
 cd /bpf_get_fs_offset && make $LIBBPF_MAKE_FLAGS
 
-cd / && git clone -b feature/add-support-for-kernel-6.9 --depth=1 --recurse-submodules https://github.com/bkammerd/bpf_get_stack_offset.git
-cd /bpf_get_stack_offset && git reset --hard bbfea8c980303fccea1c0020fcfdac01e592198d
 # shellcheck disable=SC2086
 cd /bpf_get_stack_offset && make $LIBBPF_MAKE_FLAGS

@@ -127,6 +127,8 @@ COPY --from=perf-builder /bpftool /bpftool
 WORKDIR /bcc
 COPY scripts/staticx_for_pyperf_patch.diff .
 COPY scripts/bcc_helpers_build.sh .
+COPY scripts/bpf_get_fs_offset /bpf_get_fs_offset
+COPY scripts/bpf_get_stack_offset /bpf_get_stack_offset
 COPY scripts/pyperf_env.sh .
 RUN ./pyperf_env.sh --with-staticx
 
