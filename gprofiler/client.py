@@ -37,6 +37,9 @@ DEFAULT_API_SERVER_ADDRESS = "https://api.granulate.io"
 DEFAULT_PROFILER_SERVER_ADDRESS = "https://profiler.granulate.io"
 DEFAULT_REQUEST_TIMEOUT = 5
 DEFAULT_UPLOAD_TIMEOUT = 120
+MAX_RESPONSE_SIZE = 10 * 1024 * 1024
+MAX_ERROR_TEXT_LENGTH = 1000
+_RESPONSE_CHUNK_SIZE = 64 * 1024
 
 
 class BaseAPIClient:
@@ -53,6 +56,31 @@ class BaseAPIClient:
     def _get_query_params(self) -> List[Tuple[str, str]]:
         return []
 
+    @staticmethod
+    def _response_too_large() -> APIError:
+        return APIError(f"Server response is larger than the maximum allowed size ({MAX_RESPONSE_SIZE} bytes)")
+
+    @classmethod
+    def _read_limited_body(cls, resp: requests.Response) -> bytes:
+        try:
+            if int(resp.headers.get("Content-Length", 0)) > MAX_RESPONSE_SIZE:
+                raise cls._response_too_large()
+        except ValueError:
+            pass
+
+        body = bytearray()
+        for chunk in resp.iter_content(chunk_size=_RESPONSE_CHUNK_SIZE):
+            body += chunk
+            if len(body) > MAX_RESPONSE_SIZE:
+                raise cls._response_too_large()
+        return bytes(body)
+
+    @staticmethod
+    def _truncate(text: str) -> str:
+        if len(text) <= MAX_ERROR_TEXT_LENGTH:
+            return text
+        return text[:MAX_ERROR_TEXT_LENGTH] + "..."
+
     def _request_url(
         self,
         method: str,
@@ -62,7 +90,7 @@ class BaseAPIClient:
         timeout: float = DEFAULT_REQUEST_TIMEOUT,
         params: Dict[str, str] = None,
     ) -> Dict:
-        opts: dict = {"headers": {}, "files": files, "timeout": timeout}
+        opts: dict = {"headers": {}, "files": files, "timeout": timeout, "stream": True}
         if params is None:
             params = {}
 
@@ -86,32 +114,50 @@ class BaseAPIClient:
         opts["params"] = self._get_query_params() + [(k, v) for k, v in params.items()]
 
         resp = self._session.request(method, url, **opts)
-        if self._curlify:
-            import curlify  # type: ignore  # import here as it's not always required.
+        try:
+            if self._curlify:
+                import curlify  # type: ignore  # import here as it's not always required.
 
-            if resp.request.body is not None:
-                # curlify attempts to decode bytes into utf-8. our content is gzipped so we undo the gzip here
-                # (it's fine to edit the object, as the request was already sent).
-                assert resp.request.headers["Content-Encoding"] == "gzip"  # make sure it's really gzip before we undo
-                assert isinstance(resp.request.body, bytes)
-                resp.request.body = gzip.decompress(resp.request.body)
-                del resp.request.headers["Content-Encoding"]
-            logger.debug(
-                "API request",
-                curl_command=curlify.to_curl(resp.request),
-                status_code=resp.status_code,
-                no_server_log=True,
-            )
+                if resp.request.body is not None:
+                    # curlify attempts to decode bytes into utf-8. our content is gzipped so we undo the gzip here
+                    # (it's fine to edit the object, as the request was already sent).
+                    # make sure it's really gzip before we undo
+                    assert resp.request.headers["Content-Encoding"] == "gzip"
+                    assert isinstance(resp.request.body, bytes)
+                    resp.request.body = gzip.decompress(resp.request.body)
+                    del resp.request.headers["Content-Encoding"]
+                logger.debug(
+                    "API request",
+                    curl_command=curlify.to_curl(resp.request),
+                    status_code=resp.status_code,
+                    no_server_log=True,
+                )
 
-        if 400 <= resp.status_code < 500:
-            try:
-                response_data = resp.json()
-                raise APIError(response_data.get("message", "(no message in response)"), response_data)
-            except ValueError:
-                raise APIError(resp.text)
-        else:
+            if resp.status_code >= 500:
+                resp.raise_for_status()
+
+            body = self._read_limited_body(resp)
+
+            if 400 <= resp.status_code < 500:
+                try:
+                    response_data = json.loads(body)
+                    message = response_data.get("message", "(no message in response)")
+                except (ValueError, AttributeError):
+                    try:
+                        text = body.decode(resp.encoding or "utf-8", errors="replace")
+                    except (LookupError, TypeError):
+                        # same fallback as requests' Response.text, for an unknown or non-text charset
+                        text = body.decode("utf-8", errors="replace")
+                    raise APIError(self._truncate(text))
+                raise APIError(self._truncate(str(message)), response_data)
+
             resp.raise_for_status()
-        return cast(dict, resp.json())
+            try:
+                return cast(dict, json.loads(body))
+            except ValueError as e:
+                raise requests.exceptions.JSONDecodeError(str(e), body.decode("utf-8", errors="replace"), 0)
+        finally:
+            resp.close()
 
 
 class ProfilerAPIClient(BaseAPIClient):
